@@ -1,5 +1,18 @@
 # Binary Similarity Engine
 
+> **Work in Progress:** This project is under active development. Current functionality focuses on offline static binary analysis and similarity detection. Further optimization, platform support, and automated security features are planned.
+
+## Future Goals
+
+- **Performance Optimization:** Aggressively optimize feature extraction, similarity calculations, memory usage, and multithreaded execution through benchmarking, SIMD, and compiler-level optimizations.
+- **Automated Baseline Acquisition:** Securely download and verify trusted, clean reference binaries and OS images corresponding to the user's operating system for automated integrity and tamper comparisons.
+- **Expanded Windows Support:** Improve Windows compatibility, PE parsing, and cross-platform binary analysis.
+- **Automated Threat Detection:** Compare local binaries against trusted baselines to identify suspicious modifications and potential malware variants.
+- **Notification System:** Implement configurable alerts for detected binary tampering, suspicious similarities, and integrity violations.
+- **Scalability:** Further optimize large-scale binary corpus processing, parallel comparisons, and resource utilization.
+
+## Overview
+
 A high-performance C++23 malware similarity and binary tamper analysis engine designed for offline static binary analysis.
 
 ## Use Cases
