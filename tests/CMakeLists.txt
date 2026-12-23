@@ -63,6 +63,11 @@ add_executable(
     integration/test_batch_similarity.cpp
 )
 
+add_executable(
+    bsim_test_ring_buffer
+    unit/test_ring_buffer.cpp
+)
+
 target_link_libraries(
     bsim_test_mapped_file
     PRIVATE
@@ -167,6 +172,14 @@ target_link_libraries(
         bsim_project_warnings
 )
 
+target_link_libraries(
+    bsim_test_ring_buffer
+    PRIVATE
+        bsim::bsim
+        bsim_project_options
+        bsim_project_warnings
+)
+
 target_compile_features(
     bsim_test_mapped_file
     PRIVATE
@@ -244,6 +257,13 @@ target_compile_features(
     PRIVATE
         cxx_std_23
 )
+
+target_compile_features(
+    bsim_test_ring_buffer
+    PRIVATE
+        cxx_std_23
+)
+
 
 add_test(
     NAME mapped_file
@@ -308,6 +328,11 @@ add_test(
 add_test(
     NAME batch_similarity
     COMMAND bsim_test_batch_similarity
+)
+
+add_test(
+    NAME ring_buffer
+    COMMAND bsim_test_ring_buffer
 )
 
 if(BSIM_ENABLE_CUDA)
