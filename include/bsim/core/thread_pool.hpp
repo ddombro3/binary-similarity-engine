@@ -1,12 +1,13 @@
 #pragma once
 
+#include <bsim/core/ring_buffer.hpp>
+
 #include <condition_variable>
 #include <cstddef>
 #include <functional>
 #include <future>
 #include <memory>
 #include <mutex>
-#include <queue>
 #include <stdexcept>
 #include <thread>
 #include <type_traits>
@@ -17,7 +18,7 @@ namespace bsim {
 
 class ThreadPool {
 public:
-    explicit ThreadPool(std::size_t worker_count);
+    explicit ThreadPool(std::size_t worker_count, std::size_t queue_capacity = 256);
     ~ThreadPool();
 
     ThreadPool(const ThreadPool&) = delete;
@@ -31,13 +32,15 @@ public:
 private:
     void worker_loop();
 
-    std::vector<std::jthread> workers_;
-    std::queue<std::function<void()>> tasks_;
+    RingBuffer<std::function<void()>> tasks_;
 
     std::mutex mutex_;
-    std::condition_variable condition_;
+    std::condition_variable not_empty_;
+    std::condition_variable not_full_;
 
     bool stopping_{false};
+
+    std::vector<std::jthread> workers_;
 };
 
 template <typename Function>
@@ -48,20 +51,24 @@ auto ThreadPool::submit(Function&& function) -> std::future<std::invoke_result_t
     auto future = task->get_future();
 
     {
-        std::lock_guard lock{mutex_};
+        std::unique_lock lock{mutex_};
+
+        not_full_.wait(lock, [this] {
+            return stopping_ || !tasks_.full();
+        });
 
         if (stopping_) {
             throw std::runtime_error{"cannot submit task to stopped ThreadPool"};
         }
 
-        tasks_.emplace([task] {
+        tasks_.push([task] {
             (*task)();
         });
     }
 
-    condition_.notify_one();
+    not_empty_.notify_one();
 
     return future;
 }
 
-} // namespace bsim // hyperthreading benchmark? 
+} //namespace bsim // hyperthreading benchmark?
