@@ -309,3 +309,19 @@ add_test(
     NAME batch_similarity
     COMMAND bsim_test_batch_similarity
 )
+
+if(BSIM_ENABLE_CUDA)
+    add_executable(bsim_test_cuda_histogram
+        unit/test_cuda_histogram.cpp
+    )
+
+    target_link_libraries(bsim_test_cuda_histogram PRIVATE
+        bsim::bsim
+        bsim_project_options
+        bsim_project_warnings
+    )
+
+    target_compile_features(bsim_test_cuda_histogram PRIVATE cxx_std_23)
+
+    add_test(NAME cuda_histogram COMMAND bsim_test_cuda_histogram)
+endif()

@@ -102,6 +102,30 @@ target_link_libraries(
         bsim_project_warnings
 )
 
+# optional cuda acceleration
+if(BSIM_ENABLE_CUDA)
+    enable_language(CUDA)
+    find_package(CUDAToolkit REQUIRED)
+
+    add_library(
+        bsim_cuda
+        STATIC
+        src/features/cuda/histogram_cuda.cu
+    )
+
+    set_target_properties(
+        bsim_cuda
+        PROPERTIES
+            CUDA_STANDARD 17
+            CUDA_STANDARD_REQUIRED ON
+            CUDA_EXTENSIONS OFF
+    )
+
+    target_link_libraries(bsim_cuda PUBLIC CUDA::cudart)
+    target_link_libraries(bsim PRIVATE bsim_cuda)
+    target_compile_definitions(bsim PRIVATE BSIM_ENABLE_CUDA=1)
+endif()
+
 bsim_enable_ipo(bsim)
 
 # ------------------------------------------------------------
