@@ -7,11 +7,15 @@
 #include <bsim/similarity/similarity_engine.hpp>
 
 #include <algorithm>
+#include <charconv>
 #include <cstddef>
 #include <filesystem>
 #include <iostream>
+#include <limits>
+#include <optional>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -25,10 +29,52 @@ namespace {
 #endif
 
 constexpr std::size_t corpus_warning_threshold = 100;
+constexpr std::size_t default_top_k = 100;
 
 std::size_t default_worker_count() {
     const auto count = std::thread::hardware_concurrency();
     return count == 0 ? 1 : static_cast<std::size_t>(count);
+}
+
+std::optional<std::size_t> parse_top_k(std::string_view input) {
+    if (input.empty()) {
+        return std::nullopt;
+    }
+
+    std::size_t value{0};
+
+    const auto [ptr, ec] = std::from_chars(
+        input.data(),
+        input.data() + input.size(),
+        value
+    );
+
+    if (ec != std::errc{} || ptr != input.data() + input.size() || value == 0) {
+        return std::nullopt;
+    }
+
+    return value;
+}
+
+std::optional<std::size_t> calculate_pair_count(std::size_t file_count) {
+    if (file_count < 2) {
+        return 0;
+    }
+
+    std::size_t lhs = file_count;
+    std::size_t rhs = file_count - 1;
+
+    if (lhs % 2 == 0) {
+        lhs /= 2;
+    } else {
+        rhs /= 2;
+    }
+
+    if (lhs > std::numeric_limits<std::size_t>::max() / rhs) {
+        return std::nullopt;
+    }
+
+    return lhs * rhs;
 }
 
 void print_banner() {
@@ -64,14 +110,16 @@ void print_banner() {
 
 void print_help() {
     std::cout << "Usage:\n";
-    std::cout << "  bsim                          Interactive mode\n";
-    std::cout << "  bsim -h                       Show help\n";
-    std::cout << "  bsim --help                   Show help\n";
-    std::cout << "  bsim --version                Show version\n";
-    std::cout << "  bsim metrics                  Explain analysis metrics\n";
-    std::cout << "  bsim analyze <file>           Analyze one binary\n";
-    std::cout << "  bsim compare <file1> <file2>  Compare two binaries\n";
-    std::cout << "  bsim corpus <directory>       Analyze and compare a corpus\n";
+    std::cout << "  bsim                              Interactive mode\n";
+    std::cout << "  bsim -h                           Show help\n";
+    std::cout << "  bsim --help                       Show help\n";
+    std::cout << "  bsim --version                    Show version\n";
+    std::cout << "  bsim metrics                      Explain analysis metrics\n";
+    std::cout << "  bsim analyze <file>               Analyze one binary\n";
+    std::cout << "  bsim compare <file1> <file2>       Compare two binaries\n";
+    std::cout << "  bsim corpus <directory>            Retain top " << default_top_k << " comparisons\n";
+    std::cout << "  bsim corpus <directory> --top N    Retain top N comparisons\n";
+    std::cout << "  bsim corpus <directory> --all      Retain all comparisons\n";
 }
 
 int analyze_command(const std::filesystem::path& path) {
@@ -108,7 +156,7 @@ int compare_command(const std::filesystem::path& lhs_path, const std::filesystem
     return 0;
 }
 
-int corpus_command(const std::filesystem::path& directory) {
+int corpus_command(const std::filesystem::path& directory, std::optional<std::size_t> top_k = default_top_k) {
     if (!std::filesystem::is_directory(directory)) {
         std::cerr << "Not a directory: " << directory << '\n';
         return 1;
@@ -130,11 +178,25 @@ int corpus_command(const std::filesystem::path& directory) {
     }
 
     if (paths.size() > corpus_warning_threshold) {
-        const std::size_t pair_count = (paths.size() * (paths.size() - 1)) / 2;
+        const auto pair_count = calculate_pair_count(paths.size());
 
         std::cout << '\n';
         std::cout << "Warning: corpus contains " << paths.size() << " files.\n";
-        std::cout << "This requires " << pair_count << " pairwise comparisons.\n";
+
+        if (pair_count) {
+            std::cout << "This requires up to " << *pair_count << " pairwise comparisons.\n";
+        } else {
+            std::cout << "This corpus exceeds the supported pair count.\n";
+            return 1;
+        }
+
+        if (top_k) {
+            std::cout << "Only the top " << *top_k << " results will be retained.\n";
+        } else {
+            std::cout << "All comparison results will be retained in memory.\n";
+        }
+
+        std::cout << "Large corpora may require significant memory and processing time.\n";
         std::cout << "Continue? [y/N]: ";
 
         std::string response;
@@ -166,7 +228,19 @@ int corpus_command(const std::filesystem::path& directory) {
         return 0;
     }
 
-    const auto comparisons = compare_batch(images, workers);
+    std::cout << "Worker threads requested: " << workers << '\n';
+
+    if (top_k) {
+        std::cout << "Result mode: Top " << *top_k << '\n';
+    } else {
+        std::cout << "Result mode: All comparisons\n";
+    }
+
+    const auto comparisons = top_k
+        ? compare_batch_top_k(images, workers, *top_k)
+        : compare_batch(images, workers);
+
+    std::cout << "Retained comparisons: " << comparisons.size() << '\n';
 
     print_corpus_panel(comparisons, images);
 
@@ -196,7 +270,10 @@ void interactive_menu() {
         std::cout << "Select an option: ";
 
         std::string choice;
-        std::getline(std::cin, choice);
+
+        if (!std::getline(std::cin, choice)) {
+            return;
+        }
 
         if (choice == "1") {
             const auto path = prompt_path("Binary path: ");
@@ -207,7 +284,29 @@ void interactive_menu() {
             compare_command(lhs, rhs);
         } else if (choice == "3") {
             const auto directory = prompt_path("Corpus directory: ");
-            corpus_command(directory);
+
+            std::cout << "Number of results to retain [default: "
+                      << default_top_k << ", or 'all']: ";
+
+            std::string input;
+
+            if (!std::getline(std::cin, input)) {
+                return;
+            }
+
+            if (input.empty()) {
+                corpus_command(directory);
+            } else if (input == "all" || input == "ALL") {
+                corpus_command(directory, std::nullopt);
+            } else {
+                const auto top_k = parse_top_k(input);
+
+                if (!top_k) {
+                    std::cerr << "Invalid result limit. Enter a positive integer or 'all'.\n";
+                } else {
+                    corpus_command(directory, top_k);
+                }
+            }
         } else if (choice == "4") {
             print_metrics_help();
         } else if (choice == "5") {
@@ -222,7 +321,12 @@ void interactive_menu() {
 
         std::cout << '\n';
         std::cout << "Press Enter to continue...";
-        std::cin.get();
+
+        std::string pause;
+
+        if (!std::getline(std::cin, pause)) {
+            return;
+        }
     }
 }
 
@@ -259,8 +363,25 @@ int run(int argc, char* argv[]) {
         return compare_command(argv[2], argv[3]);
     }
 
-    if (command == "corpus" && argc == 3) {
-        return corpus_command(argv[2]);
+    if (command == "corpus") {
+        if (argc == 3) {
+            return corpus_command(argv[2]);
+        }
+
+        if (argc == 4 && std::string_view{argv[3]} == "--all") {
+            return corpus_command(argv[2], std::nullopt);
+        }
+
+        if (argc == 5 && std::string_view{argv[3]} == "--top") {
+            const auto top_k = parse_top_k(argv[4]);
+
+            if (!top_k) {
+                std::cerr << "Invalid Top-K limit. Enter a positive integer.\n";
+                return 1;
+            }
+
+            return corpus_command(argv[2], top_k);
+        }
     }
 
     std::cerr << "Invalid command or arguments.\n\n";

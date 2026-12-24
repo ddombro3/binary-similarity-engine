@@ -1,8 +1,11 @@
 #include <bsim/cli/output_panel.hpp>
 
 #include <algorithm>
+#include <cmath>
+#include <cstddef>
 #include <iomanip>
 #include <iostream>
+#include <limits>
 #include <string_view>
 #include <vector>
 
@@ -200,11 +203,28 @@ void print_similarity_panel(const SimilarityResult& result) {
 }
 
 void print_corpus_panel(const std::vector<PairwiseSimilarity>& comparisons, const std::vector<BinaryImage>& images) {
-    std::vector<PairwiseSimilarity> ranked{comparisons};
+    const auto better_result = [](const PairwiseSimilarity& lhs, const PairwiseSimilarity& rhs) noexcept {
+        const double lhs_score = lhs.similarity.combined_score;
+        const double rhs_score = rhs.similarity.combined_score;
 
-    std::sort(ranked.begin(), ranked.end(), [](const auto& lhs, const auto& rhs) {
-        return lhs.similarity.combined_score > rhs.similarity.combined_score;
-    });
+        if (std::isnan(lhs_score) != std::isnan(rhs_score)) {
+            return !std::isnan(lhs_score);
+        }
+
+        if (lhs_score > rhs_score) {
+            return true;
+        }
+
+        if (lhs_score < rhs_score) {
+            return false;
+        }
+
+        if (lhs.lhs_index != rhs.lhs_index) {
+            return lhs.lhs_index < rhs.lhs_index;
+        }
+
+        return lhs.rhs_index < rhs.rhs_index;
+    };
 
     std::cout << '\n';
     std::cout << cyan << "=================== CORPUS RESULTS ======================\n" << reset;
@@ -216,7 +236,31 @@ void print_corpus_panel(const std::vector<PairwiseSimilarity>& comparisons, cons
     std::cout << "These scores indicate feature similarity, not proof of common origin or malware.\n";
     std::cout << reset << '\n';
 
-    if (ranked.empty()) {
+    std::cout << blue << "Binaries analyzed:    " << reset << images.size() << '\n';
+    std::cout << blue << "Total comparisons:    " << reset;
+
+    if (images.size() < 2) {
+        std::cout << "0\n";
+    } else {
+        std::size_t lhs = images.size();
+        std::size_t rhs = images.size() - 1;
+
+        if (lhs % 2 == 0) {
+            lhs /= 2;
+        } else {
+            rhs /= 2;
+        }
+
+        if (lhs > std::numeric_limits<std::size_t>::max() / rhs) {
+            std::cout << "Exceeds supported count\n";
+        } else {
+            std::cout << lhs * rhs << '\n';
+        }
+    }
+
+    std::cout << blue << "Results retained:     " << reset << comparisons.size() << "\n\n";
+
+    if (comparisons.empty()) {
         std::cout << gray << "No pairwise comparisons available.\n" << reset;
         std::cout << cyan << "=========================================================\n" << reset;
         return;
@@ -224,7 +268,7 @@ void print_corpus_panel(const std::vector<PairwiseSimilarity>& comparisons, cons
 
     std::size_t rank = 1;
 
-    for (const auto& comparison : ranked) {
+    const auto print_comparison = [&](const PairwiseSimilarity& comparison) {
         const auto score = comparison.similarity.combined_score;
 
         std::cout << white << std::setw(3) << rank << ". " << reset;
@@ -232,10 +276,36 @@ void print_corpus_panel(const std::vector<PairwiseSimilarity>& comparisons, cons
         std::cout << gray << " <-> " << reset;
         std::cout << images[comparison.rhs_index].path.filename();
         std::cout << "   ";
-        std::cout << similarity_color(score) << std::fixed << std::setprecision(3) << score;
-        std::cout << "  " << similarity_label(score) << reset << '\n';
+
+        if (std::isnan(score)) {
+            std::cout << gray << "Invalid score" << reset << '\n';
+        } else {
+            std::cout << similarity_color(score) << std::fixed << std::setprecision(3) << score;
+            std::cout << "  " << similarity_label(score) << reset << '\n';
+        }
 
         ++rank;
+    };
+
+    if (std::is_sorted(comparisons.begin(), comparisons.end(), better_result)) {
+        for (const auto& comparison : comparisons) {
+            print_comparison(comparison);
+        }
+    } else {
+        std::vector<const PairwiseSimilarity*> ranked;
+        ranked.reserve(comparisons.size());
+
+        for (const auto& comparison : comparisons) {
+            ranked.push_back(&comparison);
+        }
+
+        std::sort(ranked.begin(), ranked.end(), [&](const auto* lhs, const auto* rhs) {
+            return better_result(*lhs, *rhs);
+        });
+
+        for (const auto* comparison : ranked) {
+            print_comparison(*comparison);
+        }
     }
 
     std::cout << cyan << "=========================================================\n" << reset;

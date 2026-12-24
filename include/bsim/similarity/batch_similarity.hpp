@@ -16,4 +16,6 @@ struct PairwiseSimilarity {
 
 [[nodiscard]] std::vector<PairwiseSimilarity> compare_batch(const std::vector<BinaryImage>& images, std::size_t worker_count);
 
+[[nodiscard]] std::vector<PairwiseSimilarity> compare_batch_top_k(const std::vector<BinaryImage>& images, std::size_t worker_count, std::size_t top_k);
+
 } // namespace bsim
