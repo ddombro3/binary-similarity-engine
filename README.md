@@ -4,7 +4,7 @@
 
 ## Future Goals
 
-- **Performance Optimization:** Aggressively optimize feature extraction, similarity calculations, memory usage, and multithreaded execution through benchmarking, SIMD, and compiler-level optimizations.
+- **Performance Optimization:** Aggressively optimize feature extraction, similarity calculations, memory usage, and multithreaded execution through benchmarking, SIMD, and compiler-level optimizations. Currently adding CUDA kernels to offload some of the heavy work.
 - **Automated Baseline Acquisition:** Securely download and verify trusted, clean reference binaries and OS images corresponding to the user's operating system for automated integrity and tamper comparisons.
 - **Expanded Windows Support:** Improve Windows compatibility, PE parsing, and cross-platform binary analysis.
 - **Automated Threat Detection:** Compare local binaries against trusted baselines to identify suspicious modifications and potential malware variants.
