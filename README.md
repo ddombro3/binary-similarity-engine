@@ -58,6 +58,7 @@ Unlike traditional cryptographic hashing, feature-based similarity allows potent
 - Clang / LLVM
 - CMake
 - Ninja
+- CUDA 13.5.1
 
 ## Performance
 
